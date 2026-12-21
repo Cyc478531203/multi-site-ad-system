@@ -33,3 +33,20 @@ mvn package
 脚本在 `.run` 中创建独立的 PostgreSQL 集群（127.0.0.1:55439）、随机数据库口令及四个 Tomcat 实例。使用 `/api/health` 检查每个站点。修改代码后先执行 `mvn package`，再执行 `.\local.ps1 restart`。运行 `.\local.ps1 stop` 可停止所有实例并保留数据。
 
 四个 WAR 用 Jakarta Servlet 6 接收请求，通过 JDBC 访问 PostgreSQL。公共 JAR 提供数据库和 HTTP 基础代码，Jackson 仅用于 JSON 读写。每个站点的表结构位于对应模块的 `src/main/resources/schema.sql`。
+
+## v0.2 接口验收
+
+本地启动脚本开启 `LOCAL_DEMO=true`。商店后台账号为 `seller`，平台管理员为 `admin`，广告主为 `shop`，两个媒体账号为 `news` 和 `feed`。本地演示密码均为 `Prism2026!`。首次初始化时写入 8 件商品和 8 条已审核示例广告。正式环境通过环境变量设置独立初始密码和接入密钥。
+
+四站启动后，用 Node.js 22 或以上版本运行 `node tests/flow.mjs`。脚本向本地演示库写入测试广告、兴趣和结算记录，并临时切换新闻广告位。仅在专用演示环境运行。
+
+1. 商店 `POST /api/view` 把访客编号和商品编号记入本地库，并立即通过会员密钥上报。失败记录每 15 秒重试，平台按会员和事件编号去重。
+2. 商店和广告平台都支持 `POST /api/campaigns`。新广告进入待审队列。管理员通过 `POST /api/review` 审核，广告主在 `/api/dashboard` 查询结果与支出。
+3. 两家媒体各自调用本站 `POST /api/ad`，由媒体后端向平台请求广告。按最近浏览的品类、同款商品、广告新旧排序。有兴趣记录时只返回相关广告。无历史记录时使用通用推荐。
+4. 媒体通过 `POST /api/event` 上报曝光和点击。每次投放绑定媒体、访客和 30 分钟有效凭证，曝光 2 分、点击 50 分。平台在同一事务内检查余额、扣费和记账。重复回执不重复计费，点击需要已有曝光。
+
+## 示例素材
+
+商品图片来自 [Unsplash](https://unsplash.com/license)。原图链接按素材名列出。
+
+[headphones](https://images.unsplash.com/photo-1546435770-a3e426bf472b) · [film](https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f) · [pack](https://images.unsplash.com/photo-1553062407-98eeb64c6a62) · [beans](https://images.unsplash.com/photo-1559056199-641a0ac8b55e) · [tent](https://images.unsplash.com/photo-1504280390367-361c6d9f38f4) · [camera](https://images.unsplash.com/photo-1516035069371-29a1b244cc32) · [speaker](https://images.unsplash.com/photo-1608043152269-423dbba4e7e1) · [cafe](https://images.unsplash.com/photo-1442512595331-e89e73853f31)
