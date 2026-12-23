@@ -3,7 +3,8 @@ param(
     [string]$Tomcat = $env:CATALINA_HOME,
     [string]$Postgres = $env:PG_BIN,
     [string]$Jdk = $env:JAVA_HOME,
-    [int]$DbPort = 55439
+    [int]$DbPort = 55439,
+    [ValidateRange(1,600)][int]$StartupTimeoutSeconds = 120
 )
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
@@ -120,17 +121,24 @@ function Test-PrismSite([string]$name) {
     } catch { return $false }
 }
 
+function Get-PrismProcessId([string]$site) {
+    $pidFile = Join-Path $run "$site\process.id"
+    if (!(Test-Path -LiteralPath $pidFile)) { return }
+    $processId = [int](Get-Content -LiteralPath $pidFile)
+    $java = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$processId AND Name='java.exe'"
+    # Windows can reuse a PID after a reboot. Match this Tomcat instance as well.
+    if ($java.CommandLine -and $java.CommandLine.Contains("-Dcatalina.base=`"$run\$site`"")) {
+        return $processId
+    }
+}
+
 if ($Action -in 'stop','restart') {
     foreach ($site in $sites.Keys) {
-        $pidFile = "$run\$site\process.id"
-        if (Test-Path $pidFile) {
-            $processId = [int](Get-Content $pidFile)
-            if (Get-Process -Id $processId -ErrorAction SilentlyContinue) {
-                Invoke-PrismSite $site stop
-                Wait-Process -Id $processId -Timeout 20 -ErrorAction SilentlyContinue
-                if (Get-Process -Id $processId -ErrorAction SilentlyContinue) { throw "Could not stop $site" }
-            }
-        }
+        $processId = Get-PrismProcessId $site
+        if (!$processId) { continue }
+        Invoke-PrismSite $site stop
+        Wait-Process -Id $processId -Timeout 20 -ErrorAction SilentlyContinue
+        if (Get-PrismProcessId $site) { throw "Could not stop $site" }
     }
     if ($Action -eq 'stop') {
         if (Test-Path "$pgdata\postmaster.pid") { Invoke-PgTool pg_ctl @('stop','-D',$pgdata,'-m','fast','-w') }
@@ -139,14 +147,29 @@ if ($Action -in 'stop','restart') {
 }
 Start-PrismDatabase
 if ($Action -eq 'db') { return }
-foreach ($site in $sites.Keys) {
-    if ($Action -ne 'check' -and !(Test-PrismSite $site)) { Invoke-PrismSite $site start }
-}
-foreach ($site in $sites.Keys) {
-    $deadline = (Get-Date).AddSeconds(40)
-    while (!(Test-PrismSite $site)) {
-        if ((Get-Date) -gt $deadline) { throw "Check $run\$site\logs" }
-        Start-Sleep -Milliseconds 400
+if ($Action -ne 'check') {
+    foreach ($site in $sites.Keys) {
+        if (!(Test-PrismSite $site) -and !(Get-PrismProcessId $site)) {
+            Invoke-PrismSite $site start
+        }
     }
-    Write-Output "$site http://127.0.0.1:$($sites[$site])"
+}
+
+# All four instances start in parallel. Give them a single readiness window.
+$timer = [System.Diagnostics.Stopwatch]::StartNew()
+$pending = @($sites.Keys)
+while ($pending.Count -gt 0) {
+    foreach ($site in $pending) {
+        if (Test-PrismSite $site) {
+            Write-Output "$site http://127.0.0.1:$($sites[$site])"
+            $pending = @($pending | Where-Object { $_ -ne $site })
+        } elseif ($Action -ne 'check' -and !(Get-PrismProcessId $site)) {
+            throw "$site exited before becoming ready. Check $run\$site\logs"
+        }
+    }
+    if (!$pending.Count) { break }
+    if ($timer.Elapsed.TotalSeconds -ge $StartupTimeoutSeconds) {
+        throw "Health check timed out after $StartupTimeoutSeconds seconds. Pending: $($pending -join ', '). Check $run\<site>\logs"
+    }
+    Start-Sleep -Milliseconds 400
 }
