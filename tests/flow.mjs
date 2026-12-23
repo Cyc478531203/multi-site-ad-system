@@ -89,11 +89,52 @@ await admin('interest',{visitor:viewer,category:'音频',action:'prefer'});
 assert.equal((await ad(feed,viewer)).category,'音频');
 await admin('interest',{visitor:viewer,category:'音频',action:'remove'});
 assert.equal((await ad(feed,viewer)).category,'户外');
-await publisher('slot',{});
+const outstanding = await ad(news,viewer);
+const viewed = await ad(news,viewer);
+assert.equal((await event(news,viewed.token,'impression')).cents,2);
+const spent = async () => (await merchant('dashboard')).campaigns.find(c => c.id === viewed.id).spent;
+const beforePause = await spent();
+await publisher('slot',{enabled:false});
 try {
   assert.equal((await ad(news,viewer)).filled,false);
   assert.equal((await ad(feed,viewer)).filled,true);
+  await event(news,outstanding.token,'impression',409);
+  await event(news,viewed.token,'click',409);
+  assert.deepEqual(await event(news,viewed.token,'impression'),{duplicate:true,cents:0});
+  await publisher('slot',{enabled:false});
+  assert.equal((await publisher('dashboard')).user.slot_enabled,false);
 } finally {
-  await publisher('slot',{});
+  await publisher('slot',{enabled:true});
 }
-console.log('PASS  competing deliveries, admin profile edits and independent slots');
+await event(news,outstanding.token,'impression',409);
+await event(news,viewed.token,'click',409);
+assert.equal(await spent(),beforePause);
+const resumed = await ad(news,viewer);
+await publisher('slot',{enabled:true});
+assert.equal((await event(news,resumed.token,'impression')).cents,2);
+console.log('PASS  slot suspension invalidates old tokens and preserves settled receipts');
+
+const member = {username:'news',enabled:false};
+await admin('member-status',member);
+try {
+  await admin('member-status',member);
+  await request(news,'ad',{visitor:viewer},{},403);
+  await event(news,resumed.token,'click',403);
+  assert.equal((await ad(feed,viewer)).filled,true);
+} finally {
+  await admin('member-status',{username:'news',enabled:true});
+}
+await event(news,resumed.token,'click',409);
+assert.equal((await event(news,resumed.token,'impression')).cents,0);
+assert.equal(await spent(),beforePause+2);
+assert.equal((await ad(news,viewer)).filled,true);
+await publisher('slot',{enabled:'false'},400);
+await admin('member-status',{username:'news',enabled:null},400);
+// v0.4 sends an empty object to toggle the slot.
+try {
+  assert.equal((await publisher('slot',{})).slot_enabled,false);
+  assert.equal((await publisher('slot',{})).slot_enabled,true);
+} finally {
+  await publisher('slot',{enabled:true});
+}
+console.log('PASS  publisher suspension, reactivation and idempotent controls');

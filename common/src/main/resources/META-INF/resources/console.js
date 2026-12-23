@@ -199,8 +199,14 @@ async function handle(action,key) {
     case 'reject': return edit('驳回广告',field('驳回原因','reason','','maxlength="180"'),
       values=>api('review',{...values,id,status:'rejected'}),'确认驳回');
     case 'toggle': await api('toggle',{id}); break;
-    case 'slot': await api('slot',{}); break;
-    case 'memberStatus': await api('member-status',{username:key}); break;
+    case 'slot':
+      await api('slot',{enabled:!data.user.slot_enabled});
+      break;
+    case 'memberStatus': {
+      const member = data.members.find(m=>m.username===key);
+      await api('member-status',{username:key,enabled:!member.enabled});
+      break;
+    }
     case 'member': return edit('新增会员',field('会员名称','name') +
       field('账号（小写字母开头）','username','','pattern="[a-z][a-z0-9_]{2,31}"') +
       select('会员角色','role',{advertiser:roles.advertiser,publisher:roles.publisher}) +

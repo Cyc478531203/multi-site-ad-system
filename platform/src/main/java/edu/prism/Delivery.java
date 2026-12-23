@@ -31,6 +31,13 @@ final class Delivery {
 
     static Object choose(Db db, String publisher, JsonNode body) throws SQLException {
         String visitor = visitor(body);
+        db.begin();
+        // Serialize issuance with slot changes without blocking other readers.
+        var slot = db.one("""
+                SELECT slot_revision FROM members
+                WHERE username=? AND enabled AND slot_enabled FOR SHARE
+                """, publisher);
+        if (slot == null) return Map.of("filled", false);
         // Prefer the most recently viewed category, then the exact product and newest approved creative.
         var ad = db.one("""
                 SELECT c.id,c.title,c.image,c.landing,c.category,m.name AS sponsor,
@@ -45,8 +52,10 @@ final class Delivery {
                 """, visitor, IMPRESSION, visitor);
         if (ad == null) return Map.of("filled",false);
         String token = UUID.randomUUID().toString();
-        db.update("INSERT INTO deliveries(token,publisher,visitor,campaign) VALUES(?,?,?,?)",
-                token, publisher, visitor, ad.get("id"));
+        db.update("""
+                INSERT INTO deliveries(token,publisher,visitor,campaign,slot_revision) VALUES(?,?,?,?,?)
+                """, token, publisher, visitor, ad.get("id"), slot.get("slot_revision"));
+        db.commit();
         ad.put("token",token);
         ad.put("filled",true);
         return ad;
@@ -62,14 +71,20 @@ final class Delivery {
         };
         db.begin();
         var delivery = required(db.one("""
-                SELECT campaign,created_at>now()-interval '30 minutes' AS valid
-                FROM deliveries WHERE token=? AND publisher=? AND visitor=? FOR UPDATE
+                SELECT d.campaign, d.created_at > now()-interval '30 minutes' AS valid,
+                       m.enabled AND m.slot_enabled AND m.slot_revision=d.slot_revision AS billable
+                FROM deliveries d JOIN members m ON m.username=d.publisher
+                WHERE d.token=? AND d.publisher=? AND d.visitor=?
+                FOR UPDATE OF d FOR SHARE OF m
                 """, token, publisher, visitor(body)));
         if (db.one("SELECT 1 FROM ledger WHERE token=? AND kind=?", token, kind) != null) {
             db.commit();
             return Map.of("duplicate",true,"cents",0);
         }
         if (!Boolean.TRUE.equals(delivery.get("valid"))) throw new Problem(410,"投放已过期");
+        if (!Boolean.TRUE.equals(delivery.get("billable"))) {
+            throw new Problem(409, "广告位状态已变更，本次投放已停止计费");
+        }
         if (kind.equals("click") && db.one("SELECT 1 FROM ledger WHERE token=? AND kind='impression'",token)==null) {
             throw new Problem(409,"请先上报曝光");
         }

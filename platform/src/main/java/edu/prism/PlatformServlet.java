@@ -53,7 +53,7 @@ public final class PlatformServlet extends Api {
     protected Object route(Db db, String path, JsonNode body, HttpServletRequest request) throws Exception {
         if (path.startsWith("POST /partner/")) {
             var member = db.one("""
-                    SELECT username,role,slot_enabled FROM members WHERE username=? AND key_hash=? AND enabled
+                    SELECT username,role FROM members WHERE username=? AND key_hash=? AND enabled
                     """, request.getHeader("X-Member"), Access.keyHash(bearer(request)));
             if (member == null) throw new Problem(403, "会员未启用或接入密钥错误");
             return partner(db, path, body, member);
@@ -81,10 +81,21 @@ public final class PlatformServlet extends Api {
             if (path.equals("POST /toggle")) return toggle(db, username, body);
         }
         if (role.equals("publisher") && path.equals("POST /slot")) {
-            db.update("UPDATE members SET slot_enabled=NOT slot_enabled WHERE username=?", username);
-            return OK;
+            Boolean enabled = requestedState(body);
+            return required(db.one("""
+                    UPDATE members SET slot_enabled=coalesce(?, NOT slot_enabled),
+                        slot_revision=slot_revision + CASE WHEN slot_enabled IS DISTINCT FROM ? THEN 1 ELSE 0 END
+                    WHERE username=? AND enabled RETURNING slot_enabled, true AS ok
+                    """, enabled, enabled, username));
         }
         throw new Problem(403, "当前角色无权操作");
+    }
+
+    // Older clients omit enabled and expect a toggle. New clients can retry an explicit target state.
+    private Boolean requestedState(JsonNode body) {
+        if (!body.has("enabled")) return null;
+        if (!body.get("enabled").isBoolean()) throw new Problem(400, "启用状态必须为布尔值");
+        return body.get("enabled").booleanValue();
     }
 
     private String bearer(HttpServletRequest request) {
@@ -109,10 +120,7 @@ public final class PlatformServlet extends Api {
             };
         }
         if ("publisher".equals(member.get("role"))) {
-            if (path.equals("POST /partner/ad")) {
-                if (!Boolean.TRUE.equals(member.get("slot_enabled"))) return Map.of("filled", false);
-                return Delivery.choose(db, name, body);
-            }
+            if (path.equals("POST /partner/ad")) return Delivery.choose(db, name, body);
             if (path.equals("POST /partner/event")) return Delivery.charge(db, name, body);
         }
         throw new Problem(403, "无权访问此接口");
@@ -161,9 +169,15 @@ public final class PlatformServlet extends Api {
                         username, field(body,"name",40), role, Access.password(password), Access.keyHash(key));
                 yield Map.of("key", key);
             }
-            case "POST /member-status" -> required(db.one("""
-                    UPDATE members SET enabled=NOT enabled WHERE username=? AND role<>'admin' RETURNING enabled
-                    """, field(body,"username",32)));
+            case "POST /member-status" -> {
+                Boolean enabled = requestedState(body);
+                yield required(db.one("""
+                        UPDATE members SET enabled=coalesce(?, NOT enabled),
+                            slot_revision=slot_revision + CASE WHEN role='publisher' AND enabled IS DISTINCT FROM ?
+                                                             THEN 1 ELSE 0 END
+                        WHERE username=? AND role<>'admin' RETURNING enabled
+                        """, enabled, enabled, field(body,"username",32)));
+            }
             case "POST /interest" -> {
                 String visitor = visitor(body);
                 String category = category(body);
