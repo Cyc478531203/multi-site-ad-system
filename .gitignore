@@ -1,0 +1,11 @@
+**/target/
+.run/
+.idea/
+*.iml
+.vscode/
+*.log
+.env
+.env.*
+!.env.example
+node_modules/
+.DS_Store
