@@ -45,8 +45,18 @@ mvn package
 3. 两家媒体各自调用本站 `POST /api/ad`，由媒体后端向平台请求广告。按最近浏览的品类、同款商品、广告新旧排序。有兴趣记录时只返回相关广告。无历史记录时使用通用推荐。
 4. 媒体通过 `POST /api/event` 上报曝光和点击。每次投放绑定媒体、访客和 30 分钟有效凭证，曝光 2 分、点击 50 分。平台在同一事务内检查余额、扣费和记账。重复回执不重复计费，点击需要已有曝光。
 
+## v0.3 浏览器演示
+
+打开 [栖物商店](http://127.0.0.1:4310)，点开商品，等详情页显示已记录兴趣。进入 [潮汐日报](http://127.0.0.1:4312)，再用「切换站点」进入 [漫游社区](http://127.0.0.1:4313)。比较两个广告位的商品和推荐原因，点击广告返回对应的商店详情页。点击右上角的访客头像可切换到新访客。
+
+本机四个端口通过同一主机的随机访客 Cookie 关联身份。不同域名间从站内入口跳转时，使用 URL 片段传递演示编号，目标页读取后清除片段。独立浏览器或独立域名直接访问会产生新的访客编号。媒体页在广告图片加载完成、标签页可见且广告位至少一半进入视口时报告曝光。
+
+可选的桌面和移动端回归测试使用 Playwright 和 Chrome。先确保 Node.js 能加载 `playwright`，再执行 `node tests/browser.cjs`。测试会在演示库产生曝光和点击。
+
 ## 示例素材
 
 商品图片来自 [Unsplash](https://unsplash.com/license)。原图链接按素材名列出。
 
 [headphones](https://images.unsplash.com/photo-1546435770-a3e426bf472b) · [film](https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f) · [pack](https://images.unsplash.com/photo-1553062407-98eeb64c6a62) · [beans](https://images.unsplash.com/photo-1559056199-641a0ac8b55e) · [tent](https://images.unsplash.com/photo-1504280390367-361c6d9f38f4) · [camera](https://images.unsplash.com/photo-1516035069371-29a1b244cc32) · [speaker](https://images.unsplash.com/photo-1608043152269-423dbba4e7e1) · [cafe](https://images.unsplash.com/photo-1442512595331-e89e73853f31)
+
+[hike](https://images.unsplash.com/photo-1551632811-561732d1e306) · [sound](https://images.unsplash.com/photo-1505740420928-5e560c06d30e) · [lake](https://images.unsplash.com/photo-1470770841072-f978cf4d019e) · [city](https://images.unsplash.com/photo-1480714378408-67cf0d13bc1b) · [road](https://images.unsplash.com/photo-1473448912268-2022ce9509d8) · [coffee](https://images.unsplash.com/photo-1495474472287-4d71bcdd2085) · [record](https://images.unsplash.com/photo-1511379938547-c1f69419868d) · [coast](https://images.unsplash.com/photo-1500375592092-40eb2168fd21) · [ridge](https://images.unsplash.com/photo-1464822759023-fed622ff2c3b) · [night](https://images.unsplash.com/photo-1519681393784-d120267933ba) · [camp](https://images.unsplash.com/photo-1478131143081-80f7f84ca84d)
