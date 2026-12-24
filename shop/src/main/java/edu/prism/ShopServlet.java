@@ -71,7 +71,7 @@ public final class ShopServlet extends Api {
             case "POST /login":
                 var seller = db.one("SELECT * FROM seller WHERE username=?",field(body,"username",32));
                 if (seller == null || !Access.matches(field(body,"password",128),(String)seller.get("password_hash"))) {
-                    throw new Problem(401,"鍟嗗璐﹀彿鎴栧瘑鐮侀敊璇?);
+                    throw new Problem(401,"商家账号或密码错误");
                 }
                 Access.login(request,"seller");
                 return OK;
@@ -79,7 +79,7 @@ public final class ShopServlet extends Api {
                 Access.logout(request);
                 return OK;
         }
-        if (!"seller".equals(Access.username(request))) throw new Problem(401,"璇风櫥褰曞晢瀹惰处鍙?);
+        if (!"seller".equals(Access.username(request))) throw new Problem(401,"请登录商家账号");
         return switch (path) {
             case "GET /inventory" -> db.rows("SELECT * FROM products ORDER BY id DESC");
             case "GET /campaigns" -> client.post("report",OK);
@@ -101,7 +101,7 @@ public final class ShopServlet extends Api {
                         "category",item.get("category"), "budget",number(body,"budget"),
                         "image",image, "landing",env("SHOP_URL") + "/?product=" + id));
             }
-            default -> throw new Problem(404,"鍟嗗簵鎺ュ彛涓嶅瓨鍦?);
+            default -> throw new Problem(404,"商店接口不存在");
         };
     }
 
