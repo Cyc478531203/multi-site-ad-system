@@ -43,6 +43,51 @@ public abstract class Api extends HttpServlet {
 
     protected void seed(Db db) throws Exception {}
 
+    protected static String field(JsonNode body, String name, int max) {
+        String value = body.path(name).asText("").strip();
+        if (value.isBlank() || value.length() > max || value.indexOf(0) >= 0) {
+            throw new Problem(400, "请检查字段 " + name);
+        }
+        return value;
+    }
+
+    protected static String visitor(JsonNode body) {
+        String id = field(body, "visitor", 32);
+        if (!id.matches("[a-f0-9]{32}")) throw new Problem(400, "访客编号无效");
+        return id;
+    }
+
+    protected static int number(JsonNode body, String name) {
+        JsonNode value = body.path(name);
+        if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() < 1) {
+            throw new Problem(400, "请检查正整数 " + name);
+        }
+        return value.intValue();
+    }
+
+    protected static String category(JsonNode body) {
+        String category = field(body, "category", 12);
+        if (!List.of("户外", "影像", "音频", "咖啡").contains(category)) throw new Problem(400, "品类无效");
+        return category;
+    }
+
+    protected static String url(JsonNode body, String name) {
+        String value = field(body, name, 1500);
+        try {
+            var uri = java.net.URI.create(value);
+            if (uri.getHost() != null && uri.getUserInfo() == null &&
+                    ("https".equals(uri.getScheme()) || "http".equals(uri.getScheme()))) return value;
+        } catch (IllegalArgumentException ignored) {}
+        throw new Problem(400, "网址格式错误");
+    }
+
+    protected static Map<String, Object> required(Map<String, Object> row) {
+        if (row == null) throw new Problem(404, "记录不存在");
+        return row;
+    }
+
+    protected static final Map<String, Boolean> OK = Map.of("ok", true);
+
     protected Object route(Db db, String path, JsonNode body, HttpServletRequest request) throws Exception {
         throw new Problem(404, "接口不存在");
     }
@@ -53,6 +98,13 @@ public abstract class Api extends HttpServlet {
         response.setHeader("Cache-Control", "no-store");
         response.setHeader("X-Content-Type-Options", "nosniff");
         String path = request.getMethod() + " " + request.getPathInfo();
+        if ("GET /config".equals(path)) {
+            var config = Map.of("shop", env("SHOP_URL"), "platform", env("PLATFORM_URL"),
+                    "news", env("NEWS_URL"), "feed", env("FEED_URL"), "site", site,
+                    "demo", "true".equals(System.getenv("LOCAL_DEMO")));
+            response.getOutputStream().write(JSON.writeValueAsBytes(config));
+            return;
+        }
         try (Db db = new Db()) {
             JsonNode body = JSON.createObjectNode();
             if ("POST".equals(request.getMethod())) {
