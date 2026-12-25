@@ -1,5 +1,54 @@
 const {chromium} = require('playwright');
 const assert = require('node:assert/strict');
+const {randomUUID} = require('node:crypto');
+
+// Exercise the actual advertiser controls with outstanding deliveries on both media sites.
+async function checkCampaignPause(page, row, title) {
+  const visitor = randomUUID().replaceAll('-', '');
+  const campaign = async () => {
+    const res = await page.request.get('http://127.0.0.1:4311/api/dashboard');
+    assert.equal(res.status(), 200);
+    return (await res.json()).campaigns.find(c => c.title === title);
+  };
+  const ad = await campaign();
+  const post = async (port, path, data, expected = 200) => {
+    const res = await page.request.post('http://127.0.0.1:' + port + '/api/' + path,
+      {data: {visitor, ...data}});
+    assert.equal(res.status(), expected, path + ' ' + (data.kind || ''));
+    return res.json();
+  };
+  const event = (port, token, kind, status) => post(port, 'event', {token, kind}, status);
+  const pause = async () => {
+    await row.getByRole('button', {name:'暂停', exact:true}).click();
+    await row.getByText('已暂停').waitFor();
+  };
+  const news = 4312, feed = 4313;
+  assert.ok((await post(4310, 'view', {product:ad.product})).sent);
+  const shown = await post(news, 'ad', {}), waiting = await post(feed, 'ad', {});
+  assert.equal(shown.id, ad.id);
+  assert.equal(waiting.id, ad.id);
+  assert.equal((await event(news, shown.token, 'impression')).cents, 2);
+  await pause();
+  await event(news, shown.token, 'click', 409);
+  await event(feed, waiting.token, 'impression', 409);
+  await row.getByRole('button', {name:'恢复', exact:true}).click();
+  await row.getByText('投放中').waitFor();
+  try {
+    await event(news, shown.token, 'click', 409);
+    await event(feed, waiting.token, 'impression', 409);
+    assert.deepEqual(await event(news, shown.token, 'impression'), {duplicate:true, cents:0});
+    assert.equal((await campaign()).spent, 2);
+    const fresh = await post(feed, 'ad', {});
+    assert.equal(fresh.id, ad.id);
+    assert.equal((await event(feed, fresh.token, 'impression')).cents, 2);
+    assert.equal((await event(feed, fresh.token, 'click')).cents, 50);
+    const bill = await campaign();
+    assert.deepEqual([bill.impressions, bill.clicks, bill.spent], [2, 1, 54]);
+  } finally {
+    await pause();
+  }
+  console.log('PASS  campaign pause invalidates both media tokens; fresh receipts total 54 cents');
+}
 
 (async()=>{
   const browser = await chromium.launch({channel:process.env.BROWSER || 'chrome',headless:true});
@@ -43,8 +92,7 @@ const assert = require('node:assert/strict');
     await preview('ledger');
     await press('退出');
     await login('广告主');
-    await row.getByText('暂停').click();
-    await row.getByText('已暂停').waitFor();
+    await checkCampaignPause(page, row, title);
     await press('退出');
     await login('社区媒体');
     await page.getByText('累计收益').waitFor();

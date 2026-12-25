@@ -141,7 +141,8 @@ public final class PlatformServlet extends Api {
 
     private Object toggle(Db db, String owner, JsonNode body) throws Exception {
         return required(db.one("""
-                UPDATE campaigns SET status=CASE WHEN status='approved' THEN 'paused' ELSE 'approved' END
+                UPDATE campaigns SET status=CASE WHEN status='approved' THEN 'paused' ELSE 'approved' END,
+                    campaign_revision=campaign_revision+1
                 WHERE id=? AND owner=? AND status IN ('approved','paused') RETURNING status
                 """, number(body,"id"), owner));
     }

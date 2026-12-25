@@ -40,7 +40,7 @@ final class Delivery {
         if (slot == null) return Map.of("filled", false);
         // Prefer the most recently viewed category, then the exact product and newest approved creative.
         var ad = db.one("""
-                SELECT c.id,c.title,c.image,c.landing,c.category,m.name AS sponsor,
+                SELECT c.id,c.title,c.image,c.landing,c.category,c.campaign_revision,m.name AS sponsor,
                        CASE WHEN i.visitor IS NULL THEN 'general'
                             WHEN c.product=i.product AND c.owner=i.owner THEN 'product' ELSE 'category' END AS match
                 FROM campaigns c JOIN members m ON c.owner=m.username
@@ -48,13 +48,14 @@ final class Delivery {
                 WHERE m.enabled AND c.status='approved' AND c.budget-c.spent>=?
                   AND (i.visitor IS NOT NULL OR NOT EXISTS (SELECT 1 FROM interests WHERE visitor=?))
                 ORDER BY i.seen_at DESC NULLS LAST, (c.product=i.product AND c.owner=i.owner) DESC NULLS LAST,
-                         c.id DESC LIMIT 1
+                         c.id DESC LIMIT 1 FOR SHARE OF c
                 """, visitor, IMPRESSION, visitor);
         if (ad == null) return Map.of("filled",false);
         String token = UUID.randomUUID().toString();
         db.update("""
-                INSERT INTO deliveries(token,publisher,visitor,campaign,slot_revision) VALUES(?,?,?,?,?)
-                """, token, publisher, visitor, ad.get("id"), slot.get("slot_revision"));
+                INSERT INTO deliveries(token,publisher,visitor,campaign,slot_revision,campaign_revision)
+                VALUES(?,?,?,?,?,?)
+                """, token, publisher, visitor, ad.get("id"), slot.get("slot_revision"), ad.remove("campaign_revision"));
         db.commit();
         ad.put("token",token);
         ad.put("filled",true);
@@ -71,7 +72,7 @@ final class Delivery {
         };
         db.begin();
         var delivery = required(db.one("""
-                SELECT d.campaign, d.created_at > now()-interval '30 minutes' AS valid,
+                SELECT d.campaign, d.campaign_revision, d.created_at > now()-interval '30 minutes' AS valid,
                        m.enabled AND m.slot_enabled AND m.slot_revision=d.slot_revision AS billable
                 FROM deliveries d JOIN members m ON m.username=d.publisher
                 WHERE d.token=? AND d.publisher=? AND d.visitor=?
@@ -88,12 +89,12 @@ final class Delivery {
         if (kind.equals("click") && db.one("SELECT 1 FROM ledger WHERE token=? AND kind='impression'",token)==null) {
             throw new Problem(409,"请先上报曝光");
         }
-        // Recheck the budget under the campaign row lock, including concurrent deliveries.
+        // Check the revision and budget in the same update that locks the campaign.
         int changed = db.update("""
-                UPDATE campaigns c SET spent=spent+? WHERE id=? AND status='approved'
+                UPDATE campaigns c SET spent=spent+? WHERE id=? AND campaign_revision=? AND status='approved'
                   AND budget-spent>=? AND EXISTS(SELECT 1 FROM members WHERE username=c.owner AND enabled)
-                """, cents, delivery.get("campaign"), cents);
-        if (changed != 1) throw new Problem(409,"预算不足或广告已停止投放");
+                """, cents, delivery.get("campaign"), delivery.get("campaign_revision"), cents);
+        if (changed != 1) throw new Problem(409,"预算不足、广告已停止或投放凭证已失效");
         db.update("INSERT INTO ledger(token,kind,cents) VALUES(?,?,?)",token,kind,cents);
         db.commit();
         return Map.of("duplicate",false,"cents",cents);
