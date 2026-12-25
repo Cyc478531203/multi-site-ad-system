@@ -1,0 +1,64 @@
+:root { --ink:#162845; --accent:#295dda; --line:#e1e7f1; --muted:#657288; color:var(--ink); background:#f5f7fb }
+.seller { --ink:#123e33; --accent:#1b694e; --line:#dfe8e3; --muted:#60756e; color:var(--ink); background:#f5f8f6 }
+.login { width:min(860px,92%); margin:clamp(35px,13vh,160px) auto; display:grid; grid-template-columns:.9fr 1.1fr; border-radius:25px; overflow:hidden; background:#fff; box-shadow:0 26px 95px #26395614 }
+.poster { padding:52px 38px; background:linear-gradient(150deg,#163472,#234cc3); color:white; position:relative; isolation:isolate; overflow:hidden }
+.seller .poster { background:linear-gradient(145deg,#133e34,#34865a) }
+.poster h1 { font-size:36px; letter-spacing:2px; margin:22px 0 4px }
+.poster p { opacity:.83 }
+.mark { display:inline-block; width:31px; height:31px; background:linear-gradient(135deg,#a0f4df 0 33%,#437bed 33% 65%,#2846ab 65%); transform:rotate(-10deg); clip-path:polygon(50% 0,100% 100%,0 100%) }
+.poster .mark { width:47px; height:47px; background:linear-gradient(135deg,#fff 0 35%,#badeff 35% 65%,#8caaff 65%) }
+.seller .mark { clip-path:none; border-radius:70% 0 70% 0; background:#92dfad }
+.rings { position:absolute; left:10%; bottom:-48%; z-index:-1; width:155%; aspect-ratio:1; border-radius:50%; background:repeating-radial-gradient(ellipse at center,#b9e6ff80 0 1px,transparent 2px 13px); transform:rotate(-35deg) scaleY(.68) }
+.entry { padding:48px 50px }
+.entry h2 { font-size:26px; margin-bottom:28px }
+.entry a { display:inline-block; color:var(--muted); font-size:13px; margin-top:22px }
+label { display:block; margin:14px 0; font-size:14px; font-weight:550 }
+input,select { display:block; width:100%; padding:10px 13px; background:white; border:1px solid #d7dfea; border-radius:9px; margin-top:6px; font-weight:400 }
+form .primary { width:100%; font-size:16px; margin-top:8px }
+[role=alert] { font-size:14px; color:#c04343 }
+.samples { margin-top:25px; font-size:13px; color:var(--muted) }
+.samples button { margin:8px 6px 0 0; background:#f1f4f8; color:var(--ink); border-radius:7px; font-size:12px; padding:6px 10px }
+.bar .brand { font-size:22px }
+.tools { color:var(--muted) }
+.dashboard { padding:26px 0 65px }
+nav,.heading,#actions,.creative { display:flex; gap:18px; align-items:center }
+nav { gap:30px; border-bottom:1px solid var(--line); overflow:auto }
+nav button { padding:10px 0 14px; font-size:15px; color:var(--muted); white-space:nowrap; border-bottom:3px solid transparent }
+nav .active { font-weight:650; color:var(--accent); border-color:currentColor }
+.heading { justify-content:space-between; margin:27px 0 21px }
+.heading h1 { font-size:26px }
+#actions { font-size:14px }
+.table { background:white; border:1px solid var(--line); border-radius:16px; overflow:auto }
+table { border-collapse:collapse; font-size:14px; width:100%; text-align:left; white-space:nowrap }
+th,td { padding:15px 20px; border-bottom:1px solid var(--line) }
+tr:last-child td { border:0 }
+th { font-weight:550; color:var(--muted); background:#fafbfd }
+td button { color:var(--accent); font-weight:550; margin-right:15px }
+td button:last-child { margin:0 }
+.creative { gap:12px; font-weight:600; white-space:normal; width:225px; overflow-wrap:anywhere }
+.creative img { width:58px; height:49px; border-radius:7px; flex-shrink:0 }
+.creative small { display:block; color:var(--muted); font-weight:400; margin-top:3px }
+.state { display:inline-block; font-size:12px; border-radius:6px; padding:4px 10px; background:#edf1f7; color:#566787 }
+.approved { color:#107057; background:#e5f7ed }
+.pending { color:#a5611e; background:#fff2da }
+.rejected { color:#b03343; background:#ffebef }
+.sub { font-size:20px; margin:26px 0 15px }
+.stats { display:grid; grid-template-columns:repeat(4,1fr); gap:18px; margin-bottom:24px }
+.stats div { color:var(--muted); background:white; padding:20px 24px; border:1px solid var(--line); border-radius:15px; font-size:14px }
+.stats b { display:block; margin-top:5px; font:600 28px/1.4 Arial; color:var(--ink) }
+dialog img { max-height:270px; object-fit:contain; background:#f3f5fa; border-radius:10px }
+@media(max-width:700px) {
+  .login { grid-template-columns:1fr; margin:25px auto }
+  .poster,.entry { padding:24px }
+  .poster h1 { font-size:25px; display:inline-block; margin:0 0 5px 8px }
+  .poster .mark { width:30px; height:30px }
+  .bar { padding:13px 0 }
+  .tools { flex-wrap:wrap; margin:0; justify-content:space-between; width:100% }
+  .stats { grid-template-columns:repeat(2,1fr); gap:10px }
+  .stats div { padding:14px }
+  .stats b { font-size:23px }
+  .heading h1 { font-size:21px }
+  nav { gap:22px }
+  .primary { padding:9px 12px }
+  td,th { padding:12px }
+}

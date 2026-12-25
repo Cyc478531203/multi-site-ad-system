@@ -70,6 +70,7 @@ async function start() {
   header('<i class="leaf"></i>栖物 <small>QIWO</small>', `<div class="shop-nav">
     <label class="search"><i></i><input type="search" placeholder="搜索商品" id="query" aria-label="搜索商品"></label>
     <button id="saved">♡ 我的收藏</button></div>`);
+  $('.menu').insertAdjacentHTML('afterbegin','<a href="/seller.html">商家后台 <span>↗</span></a>');
   $('main').innerHTML = `<div class="wrap"><section class="hero"></section>
     <section class="catalog"><div class="section-head"><h2>精选好物</h2><div class="filters"></div></div>
     <div class="grid"></div></section></div>`;
