@@ -31,6 +31,9 @@ CREATE TABLE IF NOT EXISTS deliveries (
     token text PRIMARY KEY, publisher text NOT NULL REFERENCES members, visitor text NOT NULL,
     campaign int NOT NULL REFERENCES campaigns, created_at timestamptz NOT NULL DEFAULT now()
 );
+-- Existing active deliveries and their publishers start at revision zero.
+ALTER TABLE members ADD COLUMN IF NOT EXISTS slot_revision bigint NOT NULL DEFAULT 0;
+ALTER TABLE deliveries ADD COLUMN IF NOT EXISTS slot_revision bigint NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS ledger (
     token text NOT NULL REFERENCES deliveries, kind text NOT NULL CHECK (kind IN ('impression','click')),
     cents int NOT NULL CHECK (cents > 0), occurred_at timestamptz NOT NULL DEFAULT now(),
