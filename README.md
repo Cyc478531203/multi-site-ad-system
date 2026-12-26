@@ -20,6 +20,7 @@ Web 应用开发课程期末项目。商家在栖物商店管理商品并提交�
 | v0.3 | 商店、新闻和图文社区的访客演示 |
 | v0.4 | 商家后台和广告平台三类角色操作 |
 | v0.5.0 | 广告位暂停、媒体停用与结算保护 |
+| v0.5.1 | 本地冷启动等待与进程识别 |
 | v1.0 | 回归测试、部署配置与上线验收步骤 |
 
 ## Windows 本地运行
@@ -33,6 +34,8 @@ mvn package
 ```
 
 脚本在 `.run` 中创建独立的 PostgreSQL 集群（127.0.0.1:55439）、随机数据库口令及四个 Tomcat 实例。使用 `/api/health` 检查每个站点。修改代码后先执行 `mvn package`，再执行 `.\local.ps1 restart`。运行 `.\local.ps1 stop` 可停止所有实例并保留数据。
+
+四个实例共用 120 秒的健康检查等待时间。首次启动较慢时可运行 `.\local.ps1 start -StartupTimeoutSeconds 180`。超时信息会列出仍未就绪的站点，详细日志在 `.run\站点名\logs`。重复执行 `start` 时，脚本会核对进程号和 Tomcat 实例目录，继续等待已经启动的实例。
 
 四个 WAR 用 Jakarta Servlet 6 接收请求，通过 JDBC 访问 PostgreSQL。公共 JAR 提供数据库和 HTTP 基础代码，Jackson 仅用于 JSON 读写。每个站点的表结构位于对应模块的 `src/main/resources/schema.sql`。
 
