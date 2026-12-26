@@ -31,7 +31,12 @@ public final class ShopServlet extends Api {
     private void resend() {
         try (Db db = new Db()) {
             for (var row : db.rows("SELECT * FROM visits WHERE NOT sent ORDER BY created_at LIMIT 50")) {
-                send(db,row);
+                try {
+                    send(db,row);
+                } catch (Exception e) {
+                    // Keep the remaining queue moving when one event still cannot be delivered.
+                    log("Will retry pending visit " + row.get("event_id"),e);
+                }
             }
         } catch (Exception e) {
             log("Will retry pending visits",e);
@@ -109,8 +114,12 @@ public final class ShopServlet extends Api {
         String description = field(body,"description",400);
         if (body.has("id")) {
             int id = number(body,"id");
-            var item = required(db.one("SELECT category FROM products WHERE id=?",id));
-            if (!category.equals(item.get("category"))) client.post("retire", Map.of("product",id));
+            var item = required(db.one("SELECT category,image FROM products WHERE id=?",id));
+            if (!category.equals(item.get("category")) || !image.equals(item.get("image"))) {
+                // A media ad contains a snapshot of these fields; retire it before changing the product.
+                // If the platform is unavailable, the local product remains unchanged and can be retried.
+                client.post("retire", Map.of("product",id));
+            }
             return required(db.one("""
                     UPDATE products SET name=?,image=?,category=?,price=?,description=? WHERE id=? RETURNING *
                     """, name,image,category,price,description,id));
