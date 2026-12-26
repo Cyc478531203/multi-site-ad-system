@@ -23,6 +23,9 @@ CREATE TABLE IF NOT EXISTS interests (
     owner text REFERENCES members, product int, seen_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY(visitor,category)
 );
+-- Before v0.5.5, admin-only preferences inherited the initial count of a shop visit.
+-- Never rewrite a profile that already has a product or a merchant.
+UPDATE interests SET views=0 WHERE owner IS NULL AND product IS NULL AND views=1;
 CREATE TABLE IF NOT EXISTS view_events (
     owner text NOT NULL REFERENCES members, event_id text NOT NULL,
     PRIMARY KEY(owner,event_id)
