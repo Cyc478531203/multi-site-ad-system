@@ -185,7 +185,7 @@ public final class PlatformServlet extends Api {
                 switch (field(body,"action",12)) {
                     case "remove" -> db.update("DELETE FROM interests WHERE visitor=? AND category=?", visitor, category);
                     case "prefer" -> db.update("""
-                            INSERT INTO interests(visitor,category) VALUES(?,?)
+                            INSERT INTO interests(visitor,category,views) VALUES(?,?,0)
                             ON CONFLICT(visitor,category) DO UPDATE SET seen_at=clock_timestamp()
                             """, visitor, category);
                     default -> throw new Problem(400, "兴趣操作无效");
