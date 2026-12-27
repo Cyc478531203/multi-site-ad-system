@@ -14,9 +14,12 @@ export async function api(path, body) {
     body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(12000)
   });
-  const data = await res.json();
-  if (!res.ok) throw Object.assign(new Error(data.error || '请求失败'), {status:res.status});
-  return data;
+  if (!res.ok) {
+    // A reverse proxy can send an HTML error page. Keep the HTTP status for callers.
+    const data = await res.json().catch(() => null);
+    throw Object.assign(new Error(data?.error || '请求失败（HTTP ' + res.status + '）'), {status:res.status});
+  }
+  return res.json();
 }
 
 function setVisitor(id) {
