@@ -24,11 +24,28 @@ function read(id) {
     <img src="/images/${html(p.photo)}.jpg" alt=""><p>${html(p.body)}</p></div>`);
 }
 
+// Only delivery receipts are idempotent by token and kind. Never request a new ad on retry.
+async function reportEvent(event) {
+  const delays = [400, 1200];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await api('event', event);
+    } catch (error) {
+      const transient = error instanceof TypeError || error.name === 'TimeoutError' ||
+        [408, 500, 502, 503, 504].includes(error.status);
+      if (!transient) throw error;
+      if (attempt >= delays.length) throw new Error('推广记录暂时无法上报，请稍后刷新页面');
+      await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+    }
+  }
+}
+
 async function showAd() {
   const slot = $('#slot');
+  const viewer = visitor;
   let ad;
   try {
-    ad = await api('ad',{visitor});
+    ad = await api('ad',{visitor:viewer});
   } catch {
     slot.textContent = '推广内容暂时无法加载';
     return;
@@ -38,23 +55,25 @@ async function showAd() {
     return;
   }
   const target = new URL(ad.landing);
-  if (target.origin === new URL(config.shop).origin) target.hash = 'visitor=' + visitor;
+  if (target.origin === new URL(config.shop).origin) target.hash = 'visitor=' + viewer;
   const reasons = {product:'你最近浏览过这件商品',category:'来自你浏览过的品类',general:'热门推荐'};
   slot.innerHTML = `<div class="sponsor"><span>${html(ad.sponsor)}</span><small>广告</small></div>
     <a href="${html(target.href)}" target="_blank" rel="noopener noreferrer">
       <img src="${html(ad.image)}" alt="${html(ad.title)}"><h3>${html(ad.title)}</h3>
       <div>${html(ad.category)} · ${reasons[ad.match]} <b>查看 ↗</b></div>
     </a>`;
-  const send = kind=>api('event',{kind,visitor,token:ad.token});
-  let impression;
+  const send = kind=>reportEvent({kind,visitor:viewer,token:ad.token});
+  let impression, click;
   function recordView() {
-    if (!impression) impression = send('impression').catch(error=>{ impression=null; throw error; });
+    impression ??= send('impression');
     return impression;
   }
   let visible = false;
   const check = () => {
     if (visible && !document.hidden && slot.querySelector('img').naturalWidth) {
-      recordView().then(()=>observer.disconnect()).catch(error=>toast(error.message));
+      observer.disconnect();
+      document.removeEventListener('visibilitychange',check);
+      recordView().catch(error=>toast(error.message));
     }
   };
   const observer = new IntersectionObserver(([entry])=>{
@@ -63,9 +82,9 @@ async function showAd() {
   },{threshold:[.5]});
   observer.observe(slot);
   document.addEventListener('visibilitychange',check);
-  slot.querySelector('img').addEventListener('load',check);
+  slot.querySelector('img').addEventListener('load',check,{once:true});
   slot.querySelector('a').onclick = () => {
-    recordView().then(()=>send('click')).catch(error=>toast(error.message));
+    click ??= recordView().then(()=>send('click')).catch(error=>toast(error.message));
   };
 }
 
