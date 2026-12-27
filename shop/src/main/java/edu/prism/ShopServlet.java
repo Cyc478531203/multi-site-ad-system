@@ -65,7 +65,9 @@ public final class ShopServlet extends Api {
                 try {
                     send(db,visit);
                     return Map.of("sent",true);
-                } catch (Problem e) {
+                } catch (Exception e) {
+                    // Keep the successful local visit visible to the caller while the
+                    // scheduled worker retries delivery after a platform outage.
                     return Map.of("sent",false);
                 }
             case "POST /login":
