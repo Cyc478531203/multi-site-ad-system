@@ -43,6 +43,10 @@ td button:last-child { margin:0 }
 .pending { color:#a5611e; background:#fff2da }
 .rejected { color:#b03343; background:#ffebef }
 .sub { font-size:20px; margin:26px 0 15px }
+.reconcile { padding:14px 18px; border:1px solid var(--line); border-radius:14px; background:white }
+.reconcile summary { font-weight:600; color:var(--accent) }
+.reconcile[open] summary { margin-bottom:14px }
+.reconcile .table { border-radius:9px }
 .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:18px; margin-bottom:24px }
 .stats div { color:var(--muted); background:white; padding:20px 24px; border:1px solid var(--line); border-radius:15px; font-size:14px }
 .stats b { display:block; margin-top:5px; font:600 28px/1.4 Arial; color:var(--ink) }
