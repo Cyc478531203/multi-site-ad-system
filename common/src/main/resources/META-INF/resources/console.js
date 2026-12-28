@@ -142,15 +142,30 @@ function campaigns() {
 
 function report() {
   const totals = ['impressions','clicks','cents'].map(key=>data.summary.reduce((sum,r)=>sum+r[key],0));
+  const publisher = role==='publisher';
+  const amount = publisher ? totals[2] : data.campaigns.reduce((sum,c)=>sum+c.spent,0);
   const cards = [['曝光次数',totals[0]],['点击次数',totals[1]],['点击率',totals[0]?(totals[1]*100/totals[0]).toFixed(1)+'%':'—'],
-    [role==='publisher'?'累计收益':'累计消耗',money(totals[2])]];
+    [publisher?'累计收益':'累计消耗',money(amount)]];
   const overview = `<div class="stats">${cards.map(([label,value])=>`<div>${label}<b>${value}</b></div>`).join('')}</div>`;
-  const summary = table(['媒体','广告','曝光','点击','费用'],data.summary.map(r=>[
-    html(r.publisher),html(r.title),r.impressions,r.clicks,money(r.cents)]));
+  const label = r => '#' + r.id + ' ' + html(r.title);
+  const summary = table(['媒体','广告','曝光次数','曝光费','点击次数','点击费','结算金额'],data.summary.map(r=>[
+    html(r.publisher),label(r),r.impressions,money(r.impression_cents),r.clicks,money(r.click_cents),money(r.cents)]));
   const events = table(['结算时间','媒体','广告','类型','金额'],data.events.map(r=>[
-    new Date(r.occurred_at).toLocaleString('zh-CN'),html(r.publisher),html(r.title),r.kind==='click'?'点击':'曝光',money(r.cents)]));
-  if (role==='publisher') return overview + (tab===0?summary:events);
-  return overview + summary + '<h2 class="sub">最近 50 笔结算</h2>' + events;
+    new Date(r.occurred_at).toLocaleString('zh-CN'),html(r.publisher),label(r),r.kind==='click'?'点击':'曝光',money(r.cents)]));
+  const recent = '<h2 class="sub">最近 50 笔结算</h2>' + events;
+  if (publisher) return overview + (tab===0?summary:recent);
+
+  const billed = data.campaigns.filter(c=>c.spent || c.settled_cents)
+    .sort((a,b)=>Math.abs(b.difference_cents)-Math.abs(a.difference_cents));
+  const different = billed.filter(c=>c.difference_cents!==0).length;
+  const checks = table(['广告','广告主','累计消耗','媒体结算','差额（消耗 − 结算）','对账结果'],billed.map(c=>[
+    label(c),html(c.sponsor),money(c.spent),money(c.settled_cents),money(c.difference_cents),
+    c.difference_cents===0?'<span class="state approved">一致</span>':'<span class="state rejected">待核对</span>'
+  ]));
+  const result = different ? different+' 条待核对' : (billed.length?'全部一致':'暂无结算');
+  return overview + `<details class="reconcile" ${different?'open':''}>
+    <summary>广告对账 · ${billed.length} 条广告 · ${result}</summary>${checks}</details>` +
+    '<h2 class="sub">分媒体结算</h2>' + summary + recent;
 }
 
 function productForm(p={}) {

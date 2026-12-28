@@ -48,6 +48,40 @@ async function checkCampaignPause(page, row, title) {
     await pause();
   }
   console.log('PASS  campaign pause invalidates both media tokens; fresh receipts total 54 cents');
+  return ad.id;
+}
+
+// Read credentials and scope from the current browser session, never from query parameters.
+async function checkSettlement(page, id, title, publisher) {
+  const response = await page.request.get('http://127.0.0.1:4311/api/dashboard');
+  assert.equal(response.status(), 200);
+  const data = await response.json();
+  const expected = [
+    ['潮汐日报',1,2,0,0,2],
+    ['漫游社区',1,2,1,50,52]
+  ].filter(row => !publisher || row[0] === publisher);
+  const rows = data.summary.filter(r => r.id === id);
+  assert.deepEqual(rows.map(r => [r.publisher,r.impressions,r.impression_cents,r.clicks,r.click_cents,r.cents])
+    .sort(), expected.sort());
+  await page.getByRole('columnheader',{name:'曝光费'}).waitFor();
+  const label = '#' + id + ' ' + title;
+  for (const [name,,,,,total] of expected) {
+    const line = page.locator('tr').filter({hasText:label}).filter({hasText:name}).filter({has:page.locator('td:nth-child(7)')});
+    assert.equal(await line.locator('td').last().innerText(), '¥' + total / 100);
+  }
+  if (publisher) {
+    assert.equal(data.campaigns, undefined);
+    assert.ok([...data.summary,...data.events].every(r=>r.publisher===publisher));
+    assert.equal(await page.locator('.reconcile').count(), 0);
+  } else {
+    const ad = data.campaigns.find(c=>c.id===id);
+    const credited = rows.reduce((sum,r)=>sum+r.cents,0);
+    assert.deepEqual([ad.spent,ad.settled_cents,credited,ad.difference_cents],[54,54,54,0]);
+    const panel = page.locator('.reconcile');
+    if (!await panel.evaluate(el=>el.open)) await panel.locator('summary').click();
+    const cells = panel.locator('tbody tr').filter({hasText:label}).locator('td');
+    assert.deepEqual((await cells.allInnerTexts()).slice(2),['¥0.54','¥0.54','¥0','一致']);
+  }
 }
 
 (async()=>{
@@ -70,7 +104,7 @@ async function checkCampaignPause(page, row, title) {
     await page.goto('http://127.0.0.1:4310/seller.html');
     await login('商家');
     await page.getByRole('button',{name:'创建广告'}).first().click();
-    const title = '手冲好时光 ' + Date.now().toString().slice(-6);
+    const title = '手冲好时光 ' + randomUUID().slice(0,8);
     await page.locator('[name=title]').fill(title);
     await press('提交审核');
     await page.getByText(title).first().waitFor();
@@ -92,9 +126,20 @@ async function checkCampaignPause(page, row, title) {
     await preview('ledger');
     await press('退出');
     await login('广告主');
-    await checkCampaignPause(page, row, title);
+    const id = await checkCampaignPause(page, row, title);
+    await press('费用结算');
+    await checkSettlement(page,id,title);
+    await press('退出');
+    await login('管理员');
+    await press('费用结算');
+    await checkSettlement(page,id,title);
+    await press('退出');
+    await login('新闻媒体');
+    await checkSettlement(page,id,title,'潮汐日报');
     await press('退出');
     await login('社区媒体');
+    await checkSettlement(page,id,title,'漫游社区');
+    console.log('PASS  two media payouts 2 + 52 = 54 cents; advertiser, admin and publisher scopes');
     await page.getByText('累计收益').waitFor();
     assert.equal(await page.getByText('会员管理').count(),0);
     await press('暂停广告位');
