@@ -3,6 +3,7 @@ param(
     [string]$Tomcat = $env:CATALINA_HOME,
     [string]$Postgres = $env:PG_BIN,
     [string]$Jdk = $env:JAVA_HOME,
+    [switch]$Rehearsal,
     [int]$DbPort = 55439,
     [ValidateRange(1,600)][int]$StartupTimeoutSeconds = 120
 )
@@ -10,6 +11,13 @@ $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $run = Join-Path $PSScriptRoot '.run'
 $sites = [ordered]@{platform=4311; shop=4310; news=4312; feed=4313}
+$accounts = @('seller','admin','shop','news','feed')
+if ($Rehearsal) {
+    if ($PSBoundParameters.ContainsKey('DbPort')) { throw 'Rehearsal uses a dedicated database port (55440).' }
+    $DbPort = 55440
+    $run = Join-Path $run 'rehearsal'
+    $sites = [ordered]@{platform=4411; shop=4410; news=4412; feed=4413}
+}
 if (!$Tomcat) { $Tomcat = '..\.tools\lab1\apache-tomcat-10.1.62' }
 if (!$Postgres) { $Postgres = '..\.tools\postgresql\pgsql\bin' }
 if (!$Jdk) { $Jdk = '..\.tools\lab1\jdk-17.0.21.1+2' }
@@ -18,10 +26,15 @@ $Postgres = (Resolve-Path $Postgres).Path
 $Jdk = (Resolve-Path $Jdk).Path
 $pgdata = Join-Path $run 'pgdata'
 $secrets = Join-Path $run 'secrets.json'
+if ($Rehearsal -and (Test-Path "$pgdata\PG_VERSION") -and !(Test-Path $secrets)) {
+    throw "Restore the original rehearsal secrets for $pgdata before continuing."
+}
 $null = New-Item -ItemType Directory -Force -Path $run
 if (!(Test-Path $secrets)) {
     $keys = @{}
-    foreach ($key in 'postgres','platform','shop','news','feed','shopKey','newsKey','feedKey','shutdown') {
+    $names = @('postgres','platform','shop','news','feed','shopKey','newsKey','feedKey','shutdown')
+    if ($Rehearsal) { $names += $accounts | ForEach-Object { $_ + 'Password' } }
+    foreach ($key in $names) {
         $keys[$key] = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
     }
     $keys | ConvertTo-Json | Set-Content $secrets -Encoding ascii
@@ -99,14 +112,26 @@ function Invoke-PrismSite([string]$site, [string]$operation) {
     $info.WorkingDirectory = $base
     $info.Arguments = "-Xmx180m -Dfile.encoding=UTF-8 -Dcatalina.home=""$Tomcat"" -Dcatalina.base=""$base"" -Djava.io.tmpdir=""$base\temp"" -Djava.util.logging.config.file=""$base\conf\logging.properties"" -Djava.util.logging.manager=org.apache.juli.ClassLoaderLogManager -cp ""$Tomcat\bin\bootstrap.jar;$Tomcat\bin\tomcat-juli.jar"" org.apache.catalina.startup.Bootstrap $operation"
     $vars = $info.EnvironmentVariables
+    # Never forward a shell's production endpoint or another site's credentials.
+    foreach ($key in 'PLATFORM_INTERNAL_URL','PGPASSWORD','SHOP_KEY','NEWS_KEY','FEED_KEY') {
+        $vars.Remove($key)
+    }
+    foreach ($account in $accounts) {
+        $key = $account.ToUpperInvariant() + '_PASSWORD'
+        $vars.Remove($key)
+        if ($Rehearsal -and (($site -eq 'shop' -and $account -eq 'seller') -or
+                             ($site -eq 'platform' -and $account -ne 'seller'))) {
+            $vars[$key] = $keys.($account + 'Password')
+        }
+    }
     $vars['DB_URL'] = "jdbc:postgresql://127.0.0.1:$DbPort/prism_$site"
     $vars['DB_USER'] = "prism_$site"
     $vars['DB_PASSWORD'] = $keys.$site
-    $vars['LOCAL_DEMO'] = 'true'
+    $vars['LOCAL_DEMO'] = if ($Rehearsal) { 'false' } else { 'true' }
     foreach ($name in $sites.Keys) {
-        $vars[$name.ToUpper() + '_URL'] = "http://127.0.0.1:$($sites[$name])"
+        $vars[$name.ToUpperInvariant() + '_URL'] = "http://127.0.0.1:$($sites[$name])"
         if ($name -ne 'platform' -and ($site -eq 'platform' -or $name -eq $site)) {
-            $vars[$name.ToUpper() + '_KEY'] = $keys.($name + 'Key')
+            $vars[$name.ToUpperInvariant() + '_KEY'] = $keys.($name + 'Key')
         }
     }
     $proc = [System.Diagnostics.Process]::Start($info)
@@ -116,8 +141,11 @@ function Invoke-PrismSite([string]$site, [string]$operation) {
 
 function Test-PrismSite([string]$name) {
     try {
-        $health = Invoke-RestMethod "http://127.0.0.1:$($sites[$name])/api/health" -TimeoutSec 2
-        return ($health.ok -and $health.site -eq $name)
+        $baseUrl = "http://127.0.0.1:$($sites[$name])/api"
+        $health = Invoke-RestMethod "$baseUrl/health" -TimeoutSec 2
+        if (!$health.ok -or $health.site -ne $name) { return $false }
+        $config = Invoke-RestMethod "$baseUrl/config" -TimeoutSec 2
+        return ($config.demo -eq (!$Rehearsal) -and $config.$name -eq "http://127.0.0.1:$($sites[$name])")
     } catch { return $false }
 }
 
@@ -132,6 +160,16 @@ function Get-PrismProcessId([string]$site) {
     }
 }
 
+if ($Rehearsal -and $Action -in 'start','restart','check') {
+    # An unrelated server on a test port must not pass our health checks.
+    $listeners = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port
+    foreach ($site in $sites.Keys) {
+        $port = $sites[$site]
+        if (($port -in $listeners -or ($port + 1000) -in $listeners) -and !(Get-PrismProcessId $site)) {
+            throw "Rehearsal port for $site is already in use. Check $port and $($port + 1000)."
+        }
+    }
+}
 if ($Action -in 'stop','restart') {
     foreach ($site in $sites.Keys) {
         $processId = Get-PrismProcessId $site

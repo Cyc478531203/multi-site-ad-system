@@ -27,6 +27,7 @@ Web 应用开发课程期末项目。商家在栖物商店管理商品并提交�
 | v0.5.5 | 区分管理员添加的兴趣和实际商品浏览，验证两位访客的推荐结果 |
 | v0.5.6 | 短暂断网时重试媒体曝光和点击上报，验证丢失回执后不重复扣费 |
 | v0.6.0 | 按广告编号核对广告主消耗、分媒体曝光费和点击费 |
+| v0.7.0 | 关闭演示模式，在独立环境验证首次投放和重启后的账单 |
 | v1.0 | 回归测试、部署配置与上线验收步骤 |
 
 ## Windows 本地运行
@@ -44,6 +45,22 @@ mvn package
 四个实例共用 120 秒的健康检查等待时间。首次启动较慢时可运行 `.\local.ps1 start -StartupTimeoutSeconds 180`。超时信息会列出仍未就绪的站点，详细日志在 `.run\站点名\logs`。重复执行 `start` 时，脚本会核对进程号和 Tomcat 实例目录，继续等待已经启动的实例。
 
 四个 WAR 用 Jakarta Servlet 6 接收请求，通过 JDBC 访问 PostgreSQL。公共 JAR 提供数据库和 HTTP 基础代码，Jackson 仅用于 JSON 读写。每个站点的表结构位于对应模块的 `src/main/resources/schema.sql`。
+
+## 部署前本地演练
+
+构建后运行以下命令。演练使用 `.run/rehearsal`、数据库端口 55440 和站点端口 4410 至 4413，保留原演示库和原账号。五个登录账号各自使用随机初始密码，平台不会预先批准任何广告。
+
+```powershell
+.\local.ps1 start -Rehearsal
+.\local.ps1 check -Rehearsal
+node tests/rehearsal.mjs --fresh
+.\local.ps1 stop -Rehearsal
+.\local.ps1 start -Rehearsal
+node tests/rehearsal.mjs --verify-restart
+.\local.ps1 stop -Rehearsal
+```
+
+`--fresh` 仅用于尚无广告的演练库。再次演练时改用 `node tests/rehearsal.mjs`，每次新增一条 54 分预算的测试广告。`--verify-restart` 只核对已有账单。详见[四站部署配置和验收步骤](DEPLOYMENT.md)。
 
 ## v0.2 接口验收
 
