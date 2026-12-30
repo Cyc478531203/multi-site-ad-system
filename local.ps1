@@ -26,10 +26,10 @@ $Postgres = (Resolve-Path $Postgres).Path
 $Jdk = (Resolve-Path $Jdk).Path
 $pgdata = Join-Path $run 'pgdata'
 $secrets = Join-Path $run 'secrets.json'
+$null = New-Item -ItemType Directory -Force -Path $run
 if ($Rehearsal -and (Test-Path "$pgdata\PG_VERSION") -and !(Test-Path $secrets)) {
     throw "Restore the original rehearsal secrets for $pgdata before continuing."
 }
-$null = New-Item -ItemType Directory -Force -Path $run
 if (!(Test-Path $secrets)) {
     $keys = @{}
     $names = @('postgres','platform','shop','news','feed','shopKey','newsKey','feedKey','shutdown')
