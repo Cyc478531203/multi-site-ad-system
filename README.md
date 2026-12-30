@@ -28,19 +28,33 @@ Web 应用开发课程期末项目。商家在栖物商店管理商品并提交�
 | v0.5.6 | 短暂断网时重试媒体曝光和点击上报，验证丢失回执后不重复扣费 |
 | v0.6.0 | 按广告编号核对广告主消耗、分媒体曝光费和点击费 |
 | v0.7.0 | 关闭演示模式，在独立环境验证首次投放和重启后的账单 |
+| v0.7.1 | 商品改名时撤回使用旧商品信息的广告 |
+| v0.7.2 | 提前创建首次启动所需的运行目录 |
+| v0.7.3 | 检查四站公开配置、站点地址与演示模式 |
+| v0.8.0 | 本地候选版，提供 Windows 启停入口、运行包和改名撤回回归测试 |
 | v1.0 | 回归测试、部署配置与上线验收步骤 |
 
 ## Windows 本地运行
 
-使用 JDK 17、Maven 3.9、Tomcat 10.1 和 PostgreSQL 18。设置 `JAVA_HOME`、`CATALINA_HOME` 和 `PG_BIN`（包含 initdb.exe 的目录），在 PowerShell 中进入仓库根目录。
+### 使用候选版运行包
+
+运行包需要 Windows、JDK 17、Tomcat 10.1 和 PostgreSQL 18。设置 `JAVA_HOME`、`CATALINA_HOME` 和 `PG_BIN`（包含 initdb.exe 的目录）。将 ZIP 完整解压到可写目录，双击 `start.cmd` 后打开[栖物商店](http://127.0.0.1:4310/)。停止演示时双击同目录下的 `stop.cmd`，数据会保留。运行包已包含四个 WAR，无需 Maven。脚本只监听本机地址。
+
+可在解压目录中执行 `.\local.ps1 check` 核对站点、公开配置和数据库权限。尚未启动时该命令会提示先启动，不会初始化数据库。请先停止正在运行的另一份副本，再启动本目录的四站。
+
+### 从源码构建
+
+额外安装 Maven 3.9，设置 `MAVEN_HOME` 或把 `mvn.cmd` 加入 PATH。在仓库根目录执行以下命令。首次直接运行 `start.cmd` 时，若缺少 WAR 会先构建。修改源码后需重新构建并重启。
 
 ```powershell
-mvn package
-.\local.ps1 start
+.\build.ps1 -Bundle
+.\start.cmd
 .\local.ps1 check
 ```
 
-脚本在 `.run` 中创建独立的 PostgreSQL 集群（127.0.0.1:55439）、随机数据库口令及四个 Tomcat 实例。使用 `/api/health` 检查每个站点。修改代码后先执行 `mvn package`，再执行 `.\local.ps1 restart`。运行 `.\local.ps1 stop` 可停止所有实例并保留数据。
+`build.ps1` 默认使用当前用户的 `.m2\repository`，可用 `-Repository` 指定可写的 Maven 缓存，用 `-Maven` 指定 mvn.cmd 路径。依赖已缓存时可加 `-Offline`。`-Bundle` 将四个 WAR、启停脚本、验收说明和演练脚本打入 `.run\dist\prism-local.zip`，不打包运行数据、日志和本机密钥。
+
+脚本在 `.run` 中创建独立的 PostgreSQL 集群（127.0.0.1:55439）、随机数据库口令及四个 Tomcat 实例。使用 `/api/health` 检查每个站点。修改代码后先执行 `.\build.ps1`，再执行 `.\local.ps1 restart`。运行 `.\local.ps1 stop` 可停止所有实例并保留数据。
 
 四个实例共用 120 秒的健康检查等待时间。首次启动较慢时可运行 `.\local.ps1 start -StartupTimeoutSeconds 180`。超时信息会列出仍未就绪的站点，详细日志在 `.run\站点名\logs`。重复执行 `start` 时，脚本会核对进程号和 Tomcat 实例目录，继续等待已经启动的实例。
 
@@ -60,7 +74,7 @@ node tests/rehearsal.mjs --verify-restart
 .\local.ps1 stop -Rehearsal
 ```
 
-`--fresh` 仅用于尚无广告的演练库。再次演练时改用 `node tests/rehearsal.mjs`，每次新增一条 54 分预算的测试广告。`--verify-restart` 只核对已有账单。详见[四站部署配置和验收步骤](DEPLOYMENT.md)。
+演练脚本需要 Node.js 22 或以上版本。`--fresh` 仅用于尚无广告的演练库。再次演练时改用 `node tests/rehearsal.mjs`，每次新增一条 56 分预算的测试广告，支出 54 分后仍可曝光一次。测试先确认两站均可投放，再临时改名并验证旧广告撤回，最后还原商品名称。仅在专用演练库运行，改名会撤回该商品的关联广告。`--verify-restart` 只核对已有账单。详见[四站部署配置和验收步骤](DEPLOYMENT.md)。
 
 ## v0.2 接口验收
 
