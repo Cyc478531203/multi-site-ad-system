@@ -145,7 +145,23 @@ function Test-PrismSite([string]$name) {
         $health = Invoke-RestMethod "$baseUrl/health" -TimeoutSec 2
         if (!$health.ok -or $health.site -ne $name) { return $false }
         $config = Invoke-RestMethod "$baseUrl/config" -TimeoutSec 2
-        return ($config.demo -eq (!$Rehearsal) -and $config.$name -eq "http://127.0.0.1:$($sites[$name])")
+        $expected = [ordered]@{
+            shop = "http://127.0.0.1:$($sites.shop)"
+            platform = "http://127.0.0.1:$($sites.platform)"
+            news = "http://127.0.0.1:$($sites.news)"
+            feed = "http://127.0.0.1:$($sites.feed)"
+            site = $name
+            demo = !$Rehearsal
+        }
+        $actualNames = @($config.PSObject.Properties.Name | Sort-Object)
+        $expectedNames = @($expected.Keys | Sort-Object)
+        if (!(Compare-Object $actualNames $expectedNames -IncludeEqual | Where-Object SideIndicator -ne '==')) {
+            foreach ($key in $expected.Keys) {
+                if ($config.$key -ne $expected[$key]) { return $false }
+            }
+            return $true
+        }
+        return $false
     } catch { return $false }
 }
 
