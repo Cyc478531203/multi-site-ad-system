@@ -147,6 +147,33 @@ public final class PlatformServlet extends Api {
                 """, number(body,"id"), owner));
     }
 
+    private Object setMemberStatus(Db db, JsonNode body) throws Exception {
+        String username = field(body,"username",32);
+        Boolean requested = requestedState(body);
+        db.begin();
+        var member = required(db.one("""
+                SELECT role,enabled FROM members WHERE username=? AND role<>'admin' FOR UPDATE
+                """, username));
+        boolean previous = (boolean)member.get("enabled");
+        boolean enabled = requested == null ? !previous : requested;
+        if (enabled != previous) {
+            db.update("""
+                    UPDATE members SET enabled=?,
+                        slot_revision=slot_revision + CASE WHEN role='publisher' THEN 1 ELSE 0 END
+                    WHERE username=?
+                    """, enabled, username);
+            if ("advertiser".equals(member.get("role"))) {
+                // Use the same receipt boundary as campaign pause/resume. Never rewrite the ledger.
+                db.update("""
+                        UPDATE campaigns SET campaign_revision=campaign_revision+1
+                        WHERE owner=? AND status='approved'
+                        """, username);
+            }
+        }
+        db.commit();
+        return Map.of("enabled",enabled);
+    }
+
     private Object admin(Db db, String path, JsonNode body) throws Exception {
         return switch (path) {
             case "POST /review" -> {
@@ -170,15 +197,7 @@ public final class PlatformServlet extends Api {
                         username, field(body,"name",40), role, Access.password(password), Access.keyHash(key));
                 yield Map.of("key", key);
             }
-            case "POST /member-status" -> {
-                Boolean enabled = requestedState(body);
-                yield required(db.one("""
-                        UPDATE members SET enabled=coalesce(?, NOT enabled),
-                            slot_revision=slot_revision + CASE WHEN role='publisher' AND enabled IS DISTINCT FROM ?
-                                                             THEN 1 ELSE 0 END
-                        WHERE username=? AND role<>'admin' RETURNING enabled
-                        """, enabled, enabled, field(body,"username",32)));
-            }
+            case "POST /member-status" -> setMemberStatus(db,body);
             case "POST /interest" -> {
                 String visitor = visitor(body);
                 String category = category(body);

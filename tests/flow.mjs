@@ -138,3 +138,41 @@ try {
   await publisher('slot',{enabled:true});
 }
 console.log('PASS  publisher suspension, reactivation and idempotent controls');
+
+// Keep enough balance for the old click and the unreported impression. Only the
+// advertiser's change of state should stop those two charges after reactivation.
+const restored = await seller('campaigns',{product:product.id,title:'广告主恢复投放验证',budget:110});
+await admin('review',{id:restored.id,status:'approved'});
+const oldNews = await ad(news,viewer), oldFeed = await ad(feed,viewer);
+assert.equal(oldNews.id,restored.id);
+assert.equal(oldFeed.id,restored.id);
+assert.equal((await event(news,oldNews.token,'impression')).cents,2);
+const setAdvertiser = enabled => admin('member-status',{username:'shop',enabled});
+try {
+  await setAdvertiser(false);
+  await setAdvertiser(false);
+  assert.notEqual((await ad(news,viewer)).id,restored.id);
+  await event(news,oldNews.token,'click',409);
+  await event(feed,oldFeed.token,'impression',409);
+} finally {
+  await setAdvertiser(true);
+}
+const balance = async () => {
+  const row = (await merchant('dashboard')).campaigns.find(c=>c.id===restored.id);
+  return [row.spent,row.settled_cents,row.difference_cents];
+};
+try {
+  await event(news,oldNews.token,'click',409);
+  await event(feed,oldFeed.token,'impression',409);
+  assert.deepEqual(await event(news,oldNews.token,'impression'),{duplicate:true,cents:0});
+  assert.deepEqual(await balance(),[2,2,0]);
+  const fresh = await ad(feed,viewer);
+  assert.equal(fresh.id,restored.id);
+  await setAdvertiser(true);
+  assert.equal((await event(feed,fresh.token,'impression')).cents,2);
+  assert.equal((await event(feed,fresh.token,'click')).cents,50);
+  assert.deepEqual(await balance(),[54,54,0]);
+} finally {
+  await merchant('toggle',{id:restored.id});
+}
+console.log('PASS  advertiser reactivation blocks old receipts, fresh charges total 54 cents including prior spend');
