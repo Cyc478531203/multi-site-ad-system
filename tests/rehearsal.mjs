@@ -54,7 +54,8 @@ if (mode === '--verify-restart') {
 } else {
   [product] = await request('shop', 'products');
   const offer = await sessions.seller('campaigns', {
-    product:product.id, title:prefix + visitor, budget:54
+    // Keep 2 cents available so a missing ad after the rename cannot be due to budget exhaustion.
+    product:product.id, title:prefix + visitor, budget:56
   });
   id = offer.id;
   assert.equal(offer.status, 'pending');
@@ -81,15 +82,20 @@ if (mode !== '--verify-restart') {
   const inventory = await sessions.seller('inventory');
   const original = inventory.find(item => item.id === product.id);
   assert.ok(original, 'Rehearsal product missing from seller inventory');
-  const renamed = original.name + '（已更新）';
-  await sessions.seller('products', {
-    id: original.id, name: renamed, image: original.image, category: original.category,
+  const rename = name => sessions.seller('products', {
+    id: original.id, name, image: original.image, category: original.category,
     price: original.price, description: original.description
   });
-  const campaigns = await sessions.seller('campaigns');
-  const retired = campaigns.find(item => item.id === id);
-  assert.equal(retired.status, 'rejected', 'Changing a product name must retire its ad snapshot');
-  assert.equal((await request('news', 'ad', {visitor})).filled, false,
-    'Retired product ads must not be delivered to media sites');
+  const media = ['news', 'feed'];
+  for (const site of media) assert.equal((await request(site, 'ad', {visitor})).id, id);
+  await rename('演练改名 ' + visitor);
+  try {
+    const campaigns = await sessions.seller('campaigns');
+    assert.equal(campaigns.find(item => item.id === id).status, 'rejected');
+    for (const site of media) assert.notEqual((await request(site, 'ad', {visitor})).id, id);
+  } finally {
+    await rename(original.name);
+  }
+  console.log('PASS  rename withdrew an eligible ad on both sites, original name restored');
 }
 console.log('PASS ', mode, 'campaign #' + id, 'two media payouts 2 + 52 = 54 cents');

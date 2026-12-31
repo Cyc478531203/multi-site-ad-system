@@ -26,9 +26,22 @@ $Postgres = (Resolve-Path $Postgres).Path
 $Jdk = (Resolve-Path $Jdk).Path
 $pgdata = Join-Path $run 'pgdata'
 $secrets = Join-Path $run 'secrets.json'
+$startHint = '.\local.ps1 start'
+if ($Rehearsal) { $startHint += ' -Rehearsal' }
+if ($Action -eq 'check' -and (!(Test-Path $secrets) -or !(Test-Path "$pgdata\PG_VERSION"))) {
+    throw "This environment has not been initialized. Run $startHint first."
+}
+if ($Action -eq 'stop' -and !(Test-Path $secrets) -and !(Test-Path "$pgdata\PG_VERSION")) { return }
+if ($Action -in 'start','restart') {
+    $missing = @($sites.Keys | Where-Object { !(Test-Path "$_\target\$_.war") })
+    if ($missing.Count) {
+        if (!(Test-Path 'pom.xml')) { throw "Incomplete local package. Missing WARs: $($missing -join ', ')" }
+        & "$PSScriptRoot\build.ps1" -Jdk $Jdk
+    }
+}
 $null = New-Item -ItemType Directory -Force -Path $run
-if ($Rehearsal -and (Test-Path "$pgdata\PG_VERSION") -and !(Test-Path $secrets)) {
-    throw "Restore the original rehearsal secrets for $pgdata before continuing."
+if ((Test-Path "$pgdata\PG_VERSION") -and !(Test-Path $secrets)) {
+    throw "Restore the original secrets for $pgdata before continuing."
 }
 if (!(Test-Path $secrets)) {
     $keys = @{}
@@ -57,13 +70,15 @@ function Start-PrismDatabase {
     }
     & "$Postgres\pg_ctl.exe" status -D $pgdata | Out-Null
     if ($LASTEXITCODE -ne 0) {
+        if ($Action -eq 'check') { throw "Database is not running. Run $startHint first." }
         Invoke-PgTool pg_ctl @('start','-D',$pgdata,'-l',"$run\postgres.log",'-o',"-p $DbPort -h 127.0.0.1",'-w')
     }
     $oldPassword = $env:PGPASSWORD
     try {
         $env:PGPASSWORD = $keys.postgres
         $options = @('-X','-h','127.0.0.1','-p',"$DbPort",'-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-At')
-        foreach ($site in $sites.Keys) {
+        $provision = if ($Action -ne 'check') { $sites.Keys }
+        foreach ($site in $provision) {
             $db = "prism_$site"
             $role = Invoke-PgTool psql ($options + @('-c',"SELECT 1 FROM pg_roles WHERE rolname='$db'"))
             if (!$role) {
@@ -142,9 +157,9 @@ function Invoke-PrismSite([string]$site, [string]$operation) {
 function Test-PrismSite([string]$name) {
     try {
         $baseUrl = "http://127.0.0.1:$($sites[$name])/api"
-        $health = Invoke-RestMethod "$baseUrl/health" -TimeoutSec 2
+        $health = Invoke-RestMethod "$baseUrl/health" -TimeoutSec 2 -UseBasicParsing
         if (!$health.ok -or $health.site -ne $name) { return $false }
-        $config = Invoke-RestMethod "$baseUrl/config" -TimeoutSec 2
+        $config = Invoke-RestMethod "$baseUrl/config" -TimeoutSec 2 -UseBasicParsing
         $expected = [ordered]@{
             shop = "http://127.0.0.1:$($sites.shop)"
             platform = "http://127.0.0.1:$($sites.platform)"
@@ -153,15 +168,12 @@ function Test-PrismSite([string]$name) {
             site = $name
             demo = !$Rehearsal
         }
-        $actualNames = @($config.PSObject.Properties.Name | Sort-Object)
-        $expectedNames = @($expected.Keys | Sort-Object)
-        if (!(Compare-Object $actualNames $expectedNames -IncludeEqual | Where-Object SideIndicator -ne '==')) {
-            foreach ($key in $expected.Keys) {
-                if ($config.$key -ne $expected[$key]) { return $false }
-            }
-            return $true
+        $actualNames = @($config.PSObject.Properties.Name)
+        if ($actualNames.Count -ne $expected.Count) { return $false }
+        foreach ($key in $expected.Keys) {
+            if ($key -cnotin $actualNames -or ![object]::Equals($config.$key, $expected[$key])) { return $false }
         }
-        return $false
+        return $true
     } catch { return $false }
 }
 
@@ -176,13 +188,16 @@ function Get-PrismProcessId([string]$site) {
     }
 }
 
-if ($Rehearsal -and $Action -in 'start','restart','check') {
-    # An unrelated server on a test port must not pass our health checks.
+if ($Action -in 'start','restart','check') {
+    # A second extracted copy must not accidentally use the first copy's sites.
     $listeners = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port
     foreach ($site in $sites.Keys) {
         $port = $sites[$site]
-        if (($port -in $listeners -or ($port + 1000) -in $listeners) -and !(Get-PrismProcessId $site)) {
-            throw "Rehearsal port for $site is already in use. Check $port and $($port + 1000)."
+        if (!(Get-PrismProcessId $site)) {
+            if ($port -in $listeners -or ($port + 1000) -in $listeners) {
+                throw "Port for $site is already in use. Check $port and $($port + 1000)."
+            }
+            if ($Action -eq 'check') { throw "$site is not running. Run $startHint first." }
         }
     }
 }
@@ -217,7 +232,7 @@ while ($pending.Count -gt 0) {
         if (Test-PrismSite $site) {
             Write-Output "$site http://127.0.0.1:$($sites[$site])"
             $pending = @($pending | Where-Object { $_ -ne $site })
-        } elseif ($Action -ne 'check' -and !(Get-PrismProcessId $site)) {
+        } elseif (!(Get-PrismProcessId $site)) {
             throw "$site exited before becoming ready. Check $run\$site\logs"
         }
     }
