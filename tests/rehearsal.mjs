@@ -46,12 +46,13 @@ const prefix = '部署演练 ';
 const {campaigns} = await sessions.admin('dashboard');
 if (mode === '--fresh') assert.equal(campaigns.length, 0, 'Expected a new platform database');
 let id;
+let product;
+const visitor = randomUUID().replaceAll('-', '');
 if (mode === '--verify-restart') {
   id = campaigns.find(c => c.title.startsWith(prefix))?.id;
   assert.ok(id, 'No previous rehearsal campaign found');
 } else {
-  const visitor = randomUUID().replaceAll('-', '');
-  const [product] = await request('shop', 'products');
+  [product] = await request('shop', 'products');
   const offer = await sessions.seller('campaigns', {
     product:product.id, title:prefix + visitor, budget:54
   });
@@ -75,5 +76,20 @@ assert.deepEqual([ad.spent, ad.settled_cents, ad.difference_cents], [54, 54, 0])
 for (const [site, amount] of [['news', 2], ['feed', 52]]) {
   const report = await sessions[site]('dashboard');
   assert.deepEqual(report.summary.filter(row => row.id === id).map(row => row.cents), [amount]);
+}
+if (mode !== '--verify-restart') {
+  const inventory = await sessions.seller('inventory');
+  const original = inventory.find(item => item.id === product.id);
+  assert.ok(original, 'Rehearsal product missing from seller inventory');
+  const renamed = original.name + '（已更新）';
+  await sessions.seller('products', {
+    id: original.id, name: renamed, image: original.image, category: original.category,
+    price: original.price, description: original.description
+  });
+  const campaigns = await sessions.seller('campaigns');
+  const retired = campaigns.find(item => item.id === id);
+  assert.equal(retired.status, 'rejected', 'Changing a product name must retire its ad snapshot');
+  assert.equal((await request('news', 'ad', {visitor})).filled, false,
+    'Retired product ads must not be delivered to media sites');
 }
 console.log('PASS ', mode, 'campaign #' + id, 'two media payouts 2 + 52 = 54 cents');

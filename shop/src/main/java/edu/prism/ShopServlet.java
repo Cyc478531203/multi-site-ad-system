@@ -116,8 +116,8 @@ public final class ShopServlet extends Api {
         String description = field(body,"description",400);
         if (body.has("id")) {
             int id = number(body,"id");
-            var item = required(db.one("SELECT category,image FROM products WHERE id=?",id));
-            if (!category.equals(item.get("category")) || !image.equals(item.get("image"))) {
+            var item = required(db.one("SELECT name,category,image FROM products WHERE id=?",id));
+            if (!name.equals(item.get("name")) || !category.equals(item.get("category")) || !image.equals(item.get("image"))) {
                 // A media ad contains a snapshot of these fields; retire it before changing the product.
                 // If the platform is unavailable, the local product remains unchanged and can be retried.
                 client.post("retire", Map.of("product",id));
