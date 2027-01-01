@@ -1,9 +1,25 @@
 // Run against a local demo installation. Creates campaigns and real test ledger entries.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const visitorId = () => randomUUID().replaceAll('-', '');
 const shop = 4310, platform = 4311, news = 4312, feed = 4313;
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+function ageDelivery(token) {
+  const secrets = JSON.parse(readFileSync(join(root, '.run', 'secrets.json'), 'utf8'));
+  const postgres = process.env.PG_BIN || join(root, '..', '.tools', 'postgresql', 'pgsql', 'bin');
+  const psql = join(postgres, 'psql.exe');
+  execFileSync(psql, [
+    '-X', '-h', '127.0.0.1', '-p', process.env.PRISM_TEST_DB_PORT || '55439', '-U', 'prism_platform', '-d', 'prism_platform',
+    '-v', 'ON_ERROR_STOP=1', '-At', '-c',
+    `UPDATE deliveries SET created_at=now()-interval '31 minutes' WHERE token='${token}'`
+  ], { env: { ...process.env, PGPASSWORD: process.env.PRISM_TEST_DB_PASSWORD || secrets.platform }, stdio: 'pipe' });
+}
 async function request(port, path, body, session = {}, status = 200) {
   const response = await fetch('http://127.0.0.1:' + port + '/api/' + path, {
     method: body ? 'POST' : 'GET',
@@ -72,6 +88,24 @@ const localReport = (await publisher('dashboard'));
 assert.ok(localReport.summary.every(row=>row.publisher==='潮汐日报'));
 assert.ok(!localReport.members && !localReport.campaigns);
 console.log('PASS  approval, same product on two sites, receipt binding, replay prevention and exact budget');
+
+const expiryOffer = await merchant('campaigns', {
+  title:'过期凭证边界回归', image:a.image, landing:a.landing, budget:4, category:product.category
+});
+await admin('review',{id:expiryOffer.id,status:'approved'});
+const expired = await ad(news,viewer);
+assert.equal(expired.id,expiryOffer.id);
+ageDelivery(expired.token);
+await event(news,expired.token,'impression',410);
+assert.equal((await merchant('dashboard')).campaigns.find(c=>c.id===expiryOffer.id).spent,0);
+const settledThenExpired = await ad(news,viewer);
+assert.equal(settledThenExpired.id,expiryOffer.id);
+assert.equal((await event(news,settledThenExpired.token,'impression')).cents,2);
+ageDelivery(settledThenExpired.token);
+assert.deepEqual(await event(news,settledThenExpired.token,'impression'),{duplicate:true,cents:0});
+assert.equal((await merchant('dashboard')).campaigns.find(c=>c.id===expiryOffer.id).spent,2);
+await merchant('toggle',{id:expiryOffer.id});
+console.log('PASS  expired receipts never charge and settled-event retries stay idempotent');
 
 const limited = await merchant('campaigns',{title:'山野轻行装备',image:a.image,landing:a.landing,
   budget:2,category:product.category});

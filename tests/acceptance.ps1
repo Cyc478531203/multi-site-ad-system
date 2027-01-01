@@ -40,9 +40,19 @@ function Invoke-PrismTrial([switch]$Rehearsal, [switch]$RestartCheck) {
             & node "$work\tests\rehearsal.mjs" $mode
             if ($LASTEXITCODE -ne 0) { throw "Rehearsal failed: $mode" }
         } else {
-            foreach ($test in 'flow.mjs','browser.cjs','management.cjs','media-retry.cjs','interests.cjs') {
-                & node "$PSScriptRoot\$test"
-                if ($LASTEXITCODE -ne 0) { throw "Regression failed: $test" }
+            $testSecrets = Get-Content -LiteralPath "$work\.run\secrets.json" -Raw | ConvertFrom-Json
+            $oldDbPort = $env:PRISM_TEST_DB_PORT
+            $oldDbPassword = $env:PRISM_TEST_DB_PASSWORD
+            try {
+                $env:PRISM_TEST_DB_PORT = '55439'
+                $env:PRISM_TEST_DB_PASSWORD = $testSecrets.platform
+                foreach ($test in 'flow.mjs','browser.cjs','management.cjs','media-retry.cjs','interests.cjs') {
+                    & node "$PSScriptRoot\$test"
+                    if ($LASTEXITCODE -ne 0) { throw "Regression failed: $test" }
+                }
+            } finally {
+                $env:PRISM_TEST_DB_PORT = $oldDbPort
+                $env:PRISM_TEST_DB_PASSWORD = $oldDbPassword
             }
         }
     } finally {
