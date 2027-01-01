@@ -33,11 +33,11 @@ Web 应用开发课程期末项目。商家在栖物商店管理商品并提交�
 | v0.7.3 | 检查四站公开配置、站点地址与演示模式 |
 | v0.8.0 | 本地候选版，提供 Windows 启停入口、运行包和改名撤回回归测试 |
 | v0.8.1 | 广告主重新启用后，拒绝用停用前的投放凭证新增费用 |
-| v1.0 | 回归测试、部署配置与上线验收步骤 |
+| v1.0.0 | Windows 离线构建、四站运行包验收和重启对账 |
 
 ## Windows 本地运行
 
-### 使用候选版运行包
+### 使用本地运行包
 
 运行包需要 Windows、JDK 17、Tomcat 10.1 和 PostgreSQL 18。设置 `JAVA_HOME`、`CATALINA_HOME` 和 `PG_BIN`（包含 initdb.exe 的目录）。将 ZIP 完整解压到可写目录，双击 `start.cmd` 后打开[栖物商店](http://127.0.0.1:4310/)。停止演示时双击同目录下的 `stop.cmd`，数据会保留。运行包已包含四个 WAR，无需 Maven。脚本只监听本机地址。
 
@@ -60,6 +60,21 @@ Web 应用开发课程期末项目。商家在栖物商店管理商品并提交�
 四个实例共用 120 秒的健康检查等待时间。首次启动较慢时可运行 `.\local.ps1 start -StartupTimeoutSeconds 180`。超时信息会列出仍未就绪的站点，详细日志在 `.run\站点名\logs`。重复执行 `start` 时，脚本会核对进程号和 Tomcat 实例目录，继续等待已经启动的实例。
 
 四个 WAR 用 Jakarta Servlet 6 接收请求，通过 JDBC 访问 PostgreSQL。公共 JAR 提供数据库和 HTTP 基础代码，Jackson 仅用于 JSON 读写。每个站点的表结构位于对应模块的 `src/main/resources/schema.sql`。
+
+### 从源码验收运行包
+
+在仓库根目录运行。除了构建工具，还需 Node.js 22 或以上版本、可被 Node.js 加载的 Playwright 和本机 Chrome。请先设置好 `JAVA_HOME`、`CATALINA_HOME` 和 `PG_BIN`，停止其他正在运行的项目副本。
+
+```powershell
+.\build.ps1 -Bundle
+.\tests\acceptance.ps1
+```
+
+Maven 使用独立的 `javac` 进程编译，避免编译器在 Windows 上持续占用依赖文件。依赖已缓存时可用 `.\build.ps1 -Offline -Bundle`。
+
+验收脚本会检查端口和 ZIP 内容，逐个核对四个 WAR、启停脚本及说明文件，然后在新目录启动解压后的四站。演示模式运行五套测试，覆盖商品浏览、双站推荐、桌面与手机尺寸、角色权限、预算并发和重复计费。独立演练模式从空库投放一条广告，停止四站及 PostgreSQL，重新启动后核对原账单。
+
+最后出现 `PASS  complete local bundle acceptance including restart and settlement` 表示全部通过。通过后脚本清理本次临时副本。失败时请查看控制台打印的 `.run/acceptance-*` 目录，其中包含本次测试的数据库、凭据和日志，请勿上传。原演示库和演练库均保留。
 
 ## 部署前本地演练
 
