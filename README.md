@@ -53,7 +53,7 @@ Web 应用开发课程期末项目。商家在栖物商店管理商品并提交�
 .\local.ps1 check
 ```
 
-`build.ps1` 默认使用当前用户的 `.m2\repository`，可用 `-Repository` 指定可写的 Maven 缓存，用 `-Maven` 指定 mvn.cmd 路径。依赖已缓存时可加 `-Offline`。`-Bundle` 将四个 WAR、启停脚本、验收说明和演练脚本打入 `.run\dist\prism-local.zip`，不打包运行数据、日志和本机密钥。
+`build.ps1` 默认使用当前用户的 `.m2\repository`，可用 `-Repository` 指定可写的 Maven 缓存，用 `-Maven` 指定 mvn.cmd 路径。依赖已缓存时可加 `-Offline`。`-Bundle` 将四个 WAR、启停脚本、验收说明和全部本地回归脚本打入 `.run\dist\prism-local.zip`，不打包运行数据、日志和本机密钥。
 
 脚本在 `.run` 中创建独立的 PostgreSQL 集群（127.0.0.1:55439）、随机数据库口令及四个 Tomcat 实例。使用 `/api/health` 检查每个站点。修改代码后先执行 `.\build.ps1`，再执行 `.\local.ps1 restart`。运行 `.\local.ps1 stop` 可停止所有实例并保留数据。
 

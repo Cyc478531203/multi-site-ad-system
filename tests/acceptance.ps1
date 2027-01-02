@@ -4,7 +4,8 @@ $root = (Resolve-Path -LiteralPath "$PSScriptRoot\..").Path
 $archive = Join-Path $root '.run\dist\prism-local.zip'
 $work = Join-Path $root ('.run\acceptance-' + [guid]::NewGuid().ToString('N'))
 $files = @('shop/target/shop.war','platform/target/platform.war','news/target/news.war',
-    'feed/target/feed.war','start.cmd','stop.cmd','local.ps1','README.md','DEPLOYMENT.md','tests/rehearsal.mjs')
+    'feed/target/feed.war','start.cmd','stop.cmd','local.ps1','README.md','DEPLOYMENT.md',
+    'tests/flow.mjs','tests/browser.cjs','tests/management.cjs','tests/media-retry.cjs','tests/interests.cjs','tests/rehearsal.mjs')
 
 function Test-PrismBundle {
     if (!(Test-Path -LiteralPath $archive)) { throw 'Run .\build.ps1 -Bundle first.' }
@@ -47,7 +48,7 @@ function Invoke-PrismTrial([switch]$Rehearsal, [switch]$RestartCheck) {
                 $env:PRISM_TEST_DB_PORT = '55439'
                 $env:PRISM_TEST_DB_PASSWORD = $testSecrets.platform
                 foreach ($test in 'flow.mjs','browser.cjs','management.cjs','media-retry.cjs','interests.cjs') {
-                    & node "$PSScriptRoot\$test"
+                    & node "$work\tests\$test"
                     if ($LASTEXITCODE -ne 0) { throw "Regression failed: $test" }
                 }
             } finally {
