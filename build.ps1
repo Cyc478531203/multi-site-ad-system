@@ -28,7 +28,8 @@ try {
 
     # Never package a working directory. Only these files belong in the local runtime.
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $files = $wars + @('local.ps1','start.cmd','stop.cmd','README.md','DEPLOYMENT.md','tests/rehearsal.mjs')
+    $testFiles = @('tests/flow.mjs','tests/browser.cjs','tests/management.cjs','tests/media-retry.cjs','tests/interests.cjs','tests/rehearsal.mjs')
+    $files = $wars + @('local.ps1','start.cmd','stop.cmd','README.md','DEPLOYMENT.md') + $testFiles
     $dist = New-Item -ItemType Directory -Force -Path '.run\dist'
     $output = Join-Path $dist.FullName 'prism-local.zip'
     $temp = Join-Path $dist.FullName ([guid]::NewGuid().ToString('N') + '.tmp')
